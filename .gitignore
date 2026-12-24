@@ -1,0 +1,6 @@
+data/*
+!data/journal.json
+!data/coachs.json
+site/
+infinity-mind/
+.claude/
