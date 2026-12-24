@@ -43,9 +43,9 @@ export function prevoir() {
       const h = equipe(m.h), a = equipe(m.a); if (h.nb < 5 || a.nb < 5) continue;
       const mk = [];
       for (const [c, r] of Object.entries(reg)) {
-        if (E[c].L.length < 40) continue; let p = E[c].prevoir(m.h.id, m.a.id);
+        if (E[c].L.length < 40) continue; let p = E[c].prevoir(m.h.id, m.a.id); const b = E[c].R.mu; // b : niveau moyen de la ligue, le scénario « surprise »
         if (r.beta) p = p.map((x, i) => x * Math.max(.7, 1 + r.beta * ([h, a][i].manque - r.moy)));
-        for (const [v, mu] of [['T', p[0] + p[1]], ['H', p[0]], ['A', p[1]]]) mk.push([c, v, +mu.toFixed(3), +r.vues[v].phi.toFixed(3)]);
+        for (const [v, mu, mu0] of [['T', p[0] + p[1], b[0] + b[1]], ['H', p[0], b[0]], ['A', p[1], b[1]]]) mk.push([c, v, +mu.toFixed(3), +r.vues[v].phi.toFixed(3), +mu0.toFixed(3)]);
       }
       const jo = [];
       for (const [i, t] of [[0, m.h], [1, m.a]]) {
