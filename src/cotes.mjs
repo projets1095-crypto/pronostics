@@ -70,6 +70,7 @@ export async function releverCotes(matchs, force = false) {
     }
     const lien = new Map();
     for (const m of proches) { const f = fx.l.filter(f => f.t === ref.tournois[m.lid] && Math.abs(new Date(f.d) - new Date(m.d)) < 3 * 36e5).map(f => [commun(f.h, m.h.n) + commun(f.a, m.a.n), f]).sort((a, b) => b[0] - a[0])[0]; if (f && f[0] >= .9) lien.set(f[1].id, m); }
+    console.log('Cotes : tournois', JSON.stringify(ref.tournois), '| marchés reconnus', Object.keys(ref.marches).length, '| matchs reliés', lien.size + '/' + proches.length);
     for (const b of BOOKS) for (let i = 0; i < ts.length; i += 5) {
       const rep = await api('odds-by-tournaments', { tournamentIds: ts.slice(i, i + 5).join(','), bookmaker: b, verbosity: 3 });
       for (const f of Array.isArray(rep) ? rep : [rep]) {
@@ -85,6 +86,7 @@ export async function releverCotes(matchs, force = false) {
     }
     const vivants = new Set(matchs.map(m => m.id)); for (const id in out) if (!vivants.has(id)) delete out[id];
     ecrire('cotes.json', out);
-  } catch (e) { nv.erreur = e.message; }
+    for (const b of BOOKS) { const l = Object.values(out).map(o => Object.keys(o[b] ?? {}).length); console.log(`Cotes ${b} : ${l.reduce((a, x) => a + x, 0)} sur ${l.filter(Boolean).length} matchs`); }
+  } catch (e) { nv.erreur = e.message; console.log('Cotes :', e.message); }
   ecrire('cotes-etat.json', nv); return { etat: nv.erreur ? 'erreur' : 'ok', ...nv };
 }
