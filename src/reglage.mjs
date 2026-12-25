@@ -5,7 +5,8 @@ import { LIGUES } from './config.mjs';
 import { Etat, serie, loi, plusDe, moyenneJoueur, groupe, FENETRE } from './modele.mjs';
 const DATA = new URL('../data/', import.meta.url);
 export const SPORTS = ['foot', 'basket', 'hockey'];
-export const charger = () => LIGUES.map(L => ({ ...L, db: JSON.parse(fs.readFileSync(new URL(L.id + '.json', DATA), 'utf8')) }));
+// Seulement les championnats entièrement téléchargés
+export const charger = () => LIGUES.flatMap(L => { try { const db = JSON.parse(fs.readFileSync(new URL(L.id + '.json', DATA), 'utf8')); return db.debut === L.debut ? [{ ...L, db }] : []; } catch { return []; } });
 
 const KS = [3, 8, 20, 50], DV = [5, 12, 40];
 // Journée sportive : décalée de 10 h pour qu'une soirée américaine reste une seule journée
@@ -102,7 +103,7 @@ function rejouerJoueurs(ligues, stat) {
 }
 
 export function regler() {
-  const ligues = charger(), R = { date: new Date().toISOString(), equipes: {}, joueurs: {}, marche: {}, resume: {} };
+  const ligues = charger(), R = { date: new Date().toISOString(), ligues: ligues.map(l => l.id), equipes: {}, joueurs: {}, marche: {}, resume: {} };
   for (const sp of SPORTS) {
     const Ls = ligues.filter(l => l.sport === sp), cles = [...new Set(Ls.flatMap(l => l.db.joues.flatMap(m => Object.keys(m.S))))];
     R.equipes[sp] = {}; const resume = Array.from({ length: 9 }, () => [0, 0, 0]);

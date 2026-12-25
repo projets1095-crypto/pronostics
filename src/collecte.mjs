@@ -5,14 +5,18 @@ const DATA = new URL('../data/', import.meta.url);
 const API = 'https://site.api.espn.com/apis/site/v2/sports';
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
+// ESPN refuse les rafales : au premier refus (403 ou 429) on arrête la collecte, la suite se fera au prochain tour.
+let bloque = false, reste = Number(process.env.MAX_MATCHS) || 2500; // matchs téléchargés au plus par tour
 async function json(url) {
+  if (bloque) throw new Error('ESPN demande de ralentir');
   for (let i = 0; ; i++) {
     try {
       const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
+      if (r.status === 403 || r.status === 429) bloque = true;
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return await r.json();
     } catch (e) {
-      if (i >= 3) throw new Error(`${e.message} : ${url}`);
+      if (i >= 3 || bloque) throw new Error(`${e.message} : ${url}`);
       await pause(1000 * 2 ** i);
     }
   }
@@ -39,6 +43,7 @@ export function extraire(sport, m, s) {
 
   if (sport === 'foot') {
     if (box[0].foulsCommitted === undefined || lignes[0].length < 2) return null;
+    if (box.every(x => !num(x.foulsCommitted) && !num(x.totalShots))) return null; // feuille vide : des zéros qui ne sont pas de vrais résultats
     lignes.forEach((l, i) => { add('buts.M', i, l[0] + l[1]); add('buts.H1', i, l[0]); add('buts.H2', i, l[1]); });
     const B = { corners: 'wonCorners', fautes: 'foulsCommitted', tirs: 'totalShots', cadres: 'shotsOnTarget', horsjeu: 'offsides', cartons: 'yellowCards' };
     for (const [k, b] of Object.entries(B)) S[k + '.M'] = box.map(x => num(x[b]));
@@ -127,7 +132,8 @@ async function coachs(L, db) {
 export async function collecter() {
   fs.mkdirSync(DATA, { recursive: true });
   const fin = new Date(Date.now() + JOURS_A_VENIR * 864e5);
-  for (const L of LIGUES) {
+  let echecs = 0;
+  for (const L of LIGUES) try {
     const db = lire(L.id + '.json') ?? { joues: [], ignores: [] };
     const connus = new Set([...db.joues.map(m => m.id), ...db.ignores]);
     const evs = [], prem = db.debut === L.debut ? new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 7) : L.debut;
@@ -137,9 +143,10 @@ export async function collecter() {
     const nouveaux = bons.filter(e => e.status.type.completed && !/POSTPONED|CANCEL|ABANDON|FORFEIT/.test(e.status.type.name) && !connus.has(e.id));
     db.avenir = bons.filter(e => e.status.type.state === 'pre' && new Date(e.date) <= fin && !/POSTPONED|CANCEL/.test(e.status.type.name)).map(base);
     let k = 0, erreurs = 0;
-    const file = [...nouveaux];
-    await Promise.all(Array.from({ length: 6 }, async () => {
-      for (let e; (e = file.shift());) {
+    const file = nouveaux.slice(0, reste), partiel = file.length < nouveaux.length; reste -= file.length;
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let e; !bloque && (e = file.shift());) {
+        await pause(200);
         try {
           const r = extraire(L.sport, base(e), await json(`${API}/${L.path}/summary?event=${e.id}`));
           r ? db.joues.push(r) : db.ignores.push(e.id);
@@ -147,7 +154,7 @@ export async function collecter() {
         if (++k % 100 === 0) { console.log(`  ${L.nom} ${k}/${nouveaux.length}`); ecrire(L.id + '.json', db); }
       }
     }));
-    if (!erreurs) db.debut = L.debut;
+    if (!erreurs && !partiel && !bloque) db.debut = L.debut; // championnat complet : il peut être affiché
     db.absents = {};
     try {
       if (L.sport !== 'foot') for (const t of (await json(`${API}/${L.path}/injuries`)).injuries ?? [])
@@ -156,7 +163,8 @@ export async function collecter() {
     await coachs(L, db);
     db.joues.sort((a, b) => a.d < b.d ? -1 : 1); db.maj = new Date().toISOString();
     ecrire(L.id + '.json', db);
-    console.log(`${L.nom} : ${db.joues.length} matchs joués, ${db.avenir.length} à venir, +${k - erreurs} nouveaux${erreurs ? `, ${erreurs} erreurs` : ''}, ${db.ignores.length} sans stats`);
-  }
+    console.log(`${L.nom} : ${db.joues.length} matchs joués, ${db.avenir.length} à venir, +${k - erreurs} nouveaux${erreurs ? `, ${erreurs} erreurs` : ''}, ${db.ignores.length} sans stats${db.debut === L.debut ? '' : ' (incomplet)'}`);
+  } catch (e) { echecs++; console.error(`! ${L.nom} non mis à jour : ${e.message}`); }
+  if (echecs === LIGUES.length) throw new Error('Aucun championnat mis à jour');
 }
 if (process.argv[1]?.endsWith('collecte.mjs')) await collecter();

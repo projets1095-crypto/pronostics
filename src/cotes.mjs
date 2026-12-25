@@ -4,7 +4,10 @@ import fs from 'node:fs';
 const DATA = new URL('../data/', import.meta.url), API = 'https://api.oddspapi.io/v4';
 export const BOOKS = ['1xbet', 'melbet'], HEURES = 16, QUOTA = 245;
 const SPORT = { foot: 10, basket: 11, hockey: 15 };
-const TOURNOI = { 'eng.1': [/^premier.league$/, /england/], 'esp.1': [/^laliga$/, /spain/], 'ita.1': [/^serie.a$/, /italy/], 'ger.1': [/^bundesliga$/, /germany/], 'fra.1': [/^ligue.1$/, /france/], nba: [/^nba$/, /./], nhl: [/^nhl$/, /./] };
+const TOURNOI = { 'eng.1': [/^premier.league$/, /england/], 'esp.1': [/^laliga$/, /spain/], 'ita.1': [/^serie.a$/, /italy/], 'ger.1': [/^bundesliga$/, /germany/], 'fra.1': [/^ligue.1$/, /france/],
+  'por.1': [/^(primeira.liga|liga.portugal)$/, /portugal/], 'ned.1': [/^eredivisie$/, /netherlands/], 'eng.2': [/^championship$/, /england/], 'bel.1': [/^((belgian.)?pro.league|(jupiler|first).*)$/, /belgium/],
+  'tur.1': [/^s.?u?per.lig$/, /turk/], 'sco.1': [/^premiership$/, /scotland/], 'ksa.1': [/^(saudi.)?(pro(fessional)?.league|saudi.league)$/, /saudi/], 'esp.2': [/^(laliga.2|laliga.hypermotion|segunda.division)$/, /spain/],
+  nba: [/^nba$/, /./], nhl: [/^nhl$/, /./] };
 const lire = (f, d) => { try { return JSON.parse(fs.readFileSync(new URL(f, DATA), 'utf8')); } catch { return d; } };
 const ecrire = (f, o) => fs.writeFileSync(new URL(f, DATA), JSON.stringify(o));
 const pause = ms => new Promise(r => setTimeout(r, ms));
@@ -40,24 +43,37 @@ export function traduire(sport, m) { // marché OddsPapi -> [statistique, vue]
 const mots = s => new Set(s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 2 && !/^(the|club|football|calcio)$/.test(w)));
 const commun = (a, b) => { const A = mots(a), B = mots(b); return [...A].filter(w => B.has(w)).length / Math.max(1, Math.min(A.size, B.size)); };
 
+// Délai entre deux relevés : au moins HEURES, plus long si nécessaire pour que le quota tienne jusqu'à la fin du mois
+function ecartH(matchs) {
+  const t = new Date(), mois = t.toISOString().slice(0, 7), q = lire('cotes-quota.json', {}), reste = Math.max(1, QUOTA - (q.mois === mois ? q.n : 0));
+  const heures = (Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 1) - t) / 36e5;
+  const nt = new Set(matchs.filter(m => new Date(m.d) - t < 3 * 864e5).map(m => m.lid)).size, cout = BOOKS.length * Math.ceil(nt / 5) + 1.5;
+  return Math.max(HEURES, heures * cout / reste);
+}
+
 export async function releverCotes(matchs, force = false) {
   const etat = lire('cotes-etat.json', {}), out = lire('cotes.json', {});
   if (!cle()) return { etat: 'cle-absente' };
   const fk = new URL('cle-oddspapi.txt', DATA), cleRecente = fs.existsSync(fk) && fs.statSync(fk).mtime > new Date(etat.date ?? 0);
-  if (!force && !cleRecente && etat.date && Date.now() - new Date(etat.date) < HEURES * 36e5) return { etat: etat.erreur ? 'erreur' : 'ok', ...etat };
+  if (!force && !cleRecente && etat.date && Date.now() - new Date(etat.date) < ecartH(matchs) * 36e5) return { etat: etat.erreur ? 'erreur' : 'ok', ...etat };
   const proches = matchs.filter(m => new Date(m.d) > Date.now() && new Date(m.d) - Date.now() < 3 * 864e5);
   const nv = { date: new Date().toISOString(), erreur: null, n: 0 };
   try {
     let ref = lire('cotes-ref.json', null);
     if (!ref || Date.now() - new Date(ref.date) > 30 * 864e5) {
-      ref = { date: nv.date, marches: {}, tournois: {} };
+      ref = { date: nv.date, marches: {}, tournois: {}, vus: [] };
       for (const m of await api('markets', {})) {
         const sp = Object.keys(SPORT).find(s => SPORT[s] === m.sportId); if (!sp) continue; const t = traduire(sp, m); if (!t) continue;
         for (const o of m.outcomes) if (/^(over|under)/i.test(o.outcomeName)) ref.marches[o.outcomeId] = [...t, /^over/i.test(o.outcomeName) ? '+' : '-', m.handicap];
       }
-      for (const sp in SPORT) for (const t of await api('tournaments', { sportId: SPORT[sp] })) for (const [l, [a, b]] of Object.entries(TOURNOI))
+    }
+    // Tournois : cherchés une fois, puis seulement quand un championnat est ajouté
+    const nouv = Object.keys(TOURNOI).filter(l => !ref.vus?.includes(l) && !ref.tournois[l]), sportDe = l => l === 'nba' ? 'basket' : l === 'nhl' ? 'hockey' : 'foot';
+    if (nouv.length) {
+      for (const sp of new Set(nouv.map(sportDe))) { const T = await api('tournaments', { sportId: SPORT[sp] }); for (const t of T) for (const [l, [a, b]] of Object.entries(TOURNOI))
         if ((l === 'nba') === (sp === 'basket') && (l === 'nhl') === (sp === 'hockey') && a.test(t.tournamentSlug) && b.test(t.categorySlug)) ref.tournois[l] ??= t.tournamentId;
-      ecrire('cotes-ref.json', ref);
+        for (const l of nouv) if (sportDe(l) === sp && !ref.tournois[l]) console.log('Cotes : tournoi introuvable', l, T.filter(t => TOURNOI[l][1].test(t.categorySlug)).map(t => t.tournamentSlug).slice(0, 40).join(' ')); }
+      ref.vus = Object.keys(TOURNOI); ecrire('cotes-ref.json', ref);
     }
     const ts = [...new Set(proches.map(m => ref.tournois[m.lid]).filter(Boolean))];
     let fx = lire('cotes-matchs.json', { date: 0, l: [] });
