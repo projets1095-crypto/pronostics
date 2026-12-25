@@ -55,7 +55,9 @@ export async function releverCotes(matchs, force = false) {
   const etat = lire('cotes-etat.json', {}), out = lire('cotes.json', {});
   if (!cle()) return { etat: 'cle-absente' };
   const fk = new URL('cle-oddspapi.txt', DATA), cleRecente = fs.existsSync(fk) && fs.statSync(fk).mtime > new Date(etat.date ?? 0);
-  if (!force && !cleRecente && etat.date && Date.now() - new Date(etat.date) < ecartH(matchs) * 36e5) return { etat: etat.erreur ? 'erreur' : 'ok', ...etat };
+  // Championnat ajouté depuis le dernier relevé : on relève tout de suite, une seule fois
+  const vus = lire('cotes-ref.json', {}).vus, ajoutes = !etat.erreur && Object.keys(TOURNOI).some(l => !vus?.includes(l));
+  if (!force && !cleRecente && !ajoutes && etat.date && Date.now() - new Date(etat.date) < ecartH(matchs) * 36e5) return { etat: etat.erreur ? 'erreur' : 'ok', ...etat };
   const proches = matchs.filter(m => new Date(m.d) > Date.now() && new Date(m.d) - Date.now() < 3 * 864e5);
   const nv = { date: new Date().toISOString(), erreur: null, n: 0 };
   try {
@@ -78,7 +80,7 @@ export async function releverCotes(matchs, force = false) {
     const ts = [...new Set(proches.map(m => ref.tournois[m.lid]).filter(Boolean))];
     let fx = lire('cotes-matchs.json', { date: 0, l: [] });
     const manquants = proches.some(m => ref.tournois[m.lid] && !fx.l.some(f => Math.abs(new Date(f.d) - new Date(m.d)) < 36e5 && f.t === ref.tournois[m.lid]));
-    if (ts.length && Date.now() - new Date(fx.date) > (manquants ? 2 : 5) * 864e5) {
+    if (ts.length && (nouv.length || Date.now() - new Date(fx.date) > (manquants ? 2 : 5) * 864e5)) {
       fx = { date: nv.date, l: [] };
       for (const sp of new Set(proches.map(m => m.sport))) for (const f of await api('fixtures', { sportId: SPORT[sp], from: nv.date.slice(0, 19) + 'Z', to: new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 19) + 'Z', statusId: 0 }))
         if (Object.values(ref.tournois).includes(f.tournamentId)) fx.l.push({ id: f.fixtureId, t: f.tournamentId, d: f.startTime, h: f.participant1Name, a: f.participant2Name });
