@@ -1,10 +1,10 @@
 {
  "debut": "2026-12-26T12:59:32.811Z",
- "lus": 2220,
- "avecCotes": 2220,
+ "lus": 2320,
+ "avecCotes": 2320,
  "vides": 0,
  "erreurs": {},
- "octets": 51660947426,
+ "octets": 52681113680,
  "resteAvant": 213,
  "relies": {
   "eng.1": "197/354",
@@ -29,10 +29,10 @@
  },
  "total": 4414,
  "dejaFaits": 0,
- "maj": "2026-12-26T14:58:04.322Z",
+ "maj": "2026-12-26T15:03:17.070Z",
  "fini": false,
- "minutes": 119,
- "matchs 1xbet": 2194,
- "matchs betpawa.cm": 1953,
- "matchs melbet": 2193
+ "minutes": 124,
+ "matchs 1xbet": 2294,
+ "matchs betpawa.cm": 2009,
+ "matchs melbet": 2293
 }
