@@ -1,8 +1,8 @@
-// Cotes 1xBet et Melbet par l'API OddsPapi (la clé reste dans data/cle-oddspapi.txt, sur ce PC).
+// Cotes 1xBet, Melbet et betPawa par l'API OddsPapi (la clé reste dans data/cle-oddspapi.txt, sur ce PC).
 // Offre gratuite : 250 requêtes par mois, donc relève espacée. Avec une offre payante, baisser HEURES.
-import fs from 'node:fs'; import { LIGUES } from './config.mjs';
+import fs from 'node:fs'; import { LIGUES } from './config.mjs'; import { SITES } from './selection.mjs';
 const DATA = new URL('../data/', import.meta.url), API = 'https://api.oddspapi.io/v4';
-export const BOOKS = ['1xbet', 'melbet'], HEURES = 16, QUOTA = 245;
+export const BOOKS = SITES.map(s => s[0]), HEURES = 16, QUOTA = 245;
 const SPORT = { foot: 10, basket: 11, hockey: 15 };
 const TOURNOI = { 'eng.1': [/^premier.league$/, /england/], 'esp.1': [/^laliga$/, /spain/], 'ita.1': [/^serie.a$/, /italy/], 'ger.1': [/^bundesliga$/, /germany/], 'fra.1': [/^ligue.1$/, /france/],
   'por.1': [/^(primeira.liga|liga.portugal)$/, /portugal/], 'ned.1': [/^eredivisie$/, /netherlands/], 'eng.2': [/^championship$/, /england/], 'bel.1': [/^((belgian.)?pro.league|(jupiler|first).*)$/, /belgium/],
@@ -57,7 +57,7 @@ export async function releverCotes(matchs, force = false) {
   if (!cle()) return { etat: 'cle-absente' };
   const fk = new URL('cle-oddspapi.txt', DATA), cleRecente = fs.existsSync(fk) && fs.statSync(fk).mtime > new Date(etat.date ?? 0);
   // Championnat ajouté depuis le dernier relevé : on relève tout de suite, une seule fois
-  const vus = lire('cotes-ref.json', {}).vus, ajoutes = !etat.erreur && Object.keys(TOURNOI).some(l => !vus?.includes(l));
+  const { vus, livres } = lire('cotes-ref.json', {}), ajoutes = !etat.erreur && (Object.keys(TOURNOI).some(l => !vus?.includes(l)) || BOOKS.some(b => !livres?.includes(b)));
   if (!force && !cleRecente && !ajoutes && etat.date && Date.now() - new Date(etat.date) < ecartH(matchs) * 36e5) return { etat: etat.erreur ? 'erreur' : 'ok', ...etat };
   const proches = matchs.filter(m => new Date(m.d) > Date.now() && new Date(m.d) - Date.now() < 3 * 864e5);
   const nv = { date: new Date().toISOString(), erreur: null, n: 0 };
@@ -78,6 +78,7 @@ export async function releverCotes(matchs, force = false) {
         for (const l of nouv) if (sportDe(l) === sp && !ref.tournois[l]) console.log('Cotes : tournoi introuvable', l, T.filter(t => TOURNOI[l][1].test(t.categorySlug)).map(t => t.tournamentSlug).slice(0, 40).join(' ')); }
       ref.vus = Object.keys(TOURNOI); ecrire('cotes-ref.json', ref);
     }
+    ref.livres = BOOKS; ecrire('cotes-ref.json', ref);
     const ts = [...new Set(proches.map(m => ref.tournois[m.lid]).filter(Boolean))];
     let fx = lire('cotes-matchs.json', { date: 0, l: [] });
     const manquants = proches.some(m => ref.tournois[m.lid] && !fx.l.some(f => Math.abs(new Date(f.d) - new Date(m.d)) < 36e5 && f.t === ref.tournois[m.lid]));
@@ -90,8 +91,9 @@ export async function releverCotes(matchs, force = false) {
     const lien = new Map();
     for (const m of proches) { const f = fx.l.filter(f => f.t === ref.tournois[m.lid] && Math.abs(new Date(f.d) - new Date(m.d)) < 3 * 36e5).map(f => [commun(f.h, m.h.n) + commun(f.a, m.a.n), f]).sort((a, b) => b[0] - a[0])[0]; if (f && f[0] >= .9) lien.set(f[1].id, m); }
     console.log('Cotes : tournois', JSON.stringify(ref.tournois), '| marchés reconnus', Object.keys(ref.marches).length, '| matchs reliés', lien.size + '/' + proches.length);
-    for (const b of BOOKS) for (let i = 0; i < ts.length; i += 5) {
-      const rep = await api('odds-by-tournaments', { tournamentIds: ts.slice(i, i + 5).join(','), bookmaker: b, verbosity: 3 });
+    boucle: for (const b of BOOKS) for (let i = 0; i < ts.length; i += 5) {
+      let rep; try { rep = await api('odds-by-tournaments', { tournamentIds: ts.slice(i, i + 5).join(','), bookmaker: b, verbosity: 3 }); }
+      catch (e) { if (b === BOOKS[0]) throw e; console.log(`Cotes ${b} :`, e.message); continue boucle; } // un site en panne ne bloque pas les autres
       for (const f of Array.isArray(rep) ? rep : [rep]) {
         const m = lien.get(f.fixtureId), o = f.bookmakerOdds?.[b]; if (!m || !o || o.suspended) continue; const c = {};
         for (const mk of Object.values(o.markets ?? {})) if (mk.marketActive !== false) for (const [oid, x] of Object.entries(mk.outcomes ?? {})) {

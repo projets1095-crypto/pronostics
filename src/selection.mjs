@@ -10,8 +10,10 @@ export function mise(p, cote, inverse) { if (!(cote > 1)) return .5; const a = a
 // Pause : le niveau gagne nettement moins souvent qu'annoncé
 export const enPause = b => !!b && b[0] >= 30 && (b[2] - b[1]) / Math.sqrt(b[3]) < -2;
 export const fiab = q => !q.stable ? 'Faible' : q.gain >= .04 && q.ecart <= .04 ? 'Forte' : q.gain >= .01 && q.ecart <= .05 ? 'Moyenne' : 'Faible';
-// o : cotes du match, { '1xbet': {...}, melbet: {...} }
-export const cotesDe = (o, k, v, c) => { const a = `${k}|${v}|${c.sens}|${c.ligne}`, z = `${k}|${v}|${c.sens === '+' ? '-' : '+'}|${c.ligne}`; return ['1xbet', 'melbet'].map(b => [o?.[b]?.[a], o?.[b]?.[z]]); };
+// Sites de paris suivis : [nom chez OddsPapi, nom affiché]. betPawa : version Cameroun, le Bénin n'est pas fourni
+export const SITES = [['1xbet', '1xBet'], ['melbet', 'Melbet'], ['betpawa.cm', 'betPawa']];
+// o : cotes du match, { '1xbet': {...}, melbet: {...}, 'betpawa.cm': {...} }
+export const cotesDe = (o, k, v, c) => { const a = `${k}|${v}|${c.sens}|${c.ligne}`, z = `${k}|${v}|${c.sens === '+' ? '-' : '+'}|${c.ligne}`; return SITES.map(([b]) => [o?.[b]?.[a], o?.[b]?.[z]]); };
 // Parmi les lignes réellement cotées, la plus avantageuse au niveau demandé
 export function cotee(o, k, v, mu, phi, sl, mx = .93) {
   let best = null;

@@ -1,6 +1,6 @@
 // Suivi des paris conseillés : figés avant le match, puis notés gagnés ou perdus avec le vrai résultat.
 import fs from 'node:fs';
-import { candidats, cotesDe, NIVEAUX, FIGE, MAX } from './selection.mjs';
+import { candidats, cotesDe, SITES, NIVEAUX, FIGE, MAX } from './selection.mjs';
 import { charger } from './reglage.mjs';
 const DATA = new URL('../data/', import.meta.url);
 const lire = (f, d) => { try { return JSON.parse(fs.readFileSync(new URL(f, DATA), 'utf8')) ?? d; } catch { return d; } };
@@ -8,7 +8,7 @@ const jour = d => new Date(d).toISOString().slice(0, 10), GARDE = 600;
 export function suivre() {
   const P = lire('pronostics.json'), R = lire('reglage.json'), C = lire('cotes.json', {}), J = lire('journal.json', { ouverts: {}, matchs: 0, tr: {} });
   if (!P || !R) return; J.paris ??= []; J.bilan ??= {};
-  const t = +new Date(P.date), meilleure = (id, k, v, c) => { const [a, b] = cotesDe(C[id], k, v, c).map(x => x[0] || 0); return Math.max(a, b) > 1 ? [Math.max(a, b), a >= b ? '1xBet' : 'Melbet'] : [null, null]; };
+  const t = +new Date(P.date), meilleure = (id, k, v, c) => { const l = cotesDe(C[id], k, v, c).map(x => x[0] || 0), b = Math.max(...l); return b > 1 ? [b, SITES[l.indexOf(b)][1]] : [null, null]; };
   // 1. Figer
   const proches = P.matchs.filter(m => { const x = new Date(m.d); return x > Date.now() && x > t && x - t <= FIGE; });
   for (const n of NIVEAUX) {
