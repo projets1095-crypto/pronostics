@@ -1,11 +1,11 @@
 {
- "debut": "2026-12-26T12:59:32.811Z",
- "lus": 2320,
- "avecCotes": 2320,
+ "debut": "2026-12-26T15:07:15.370Z",
+ "lus": 0,
+ "avecCotes": 0,
  "vides": 0,
  "erreurs": {},
- "octets": 52681113680,
- "resteAvant": 213,
+ "octets": 22823,
+ "resteAvant": 194,
  "relies": {
   "eng.1": "197/354",
   "esp.1": "231/380",
@@ -27,12 +27,9 @@
   "euroligue": "349/409",
   "khl": "358/800"
  },
- "total": 4414,
- "dejaFaits": 0,
- "maj": "2026-12-26T15:03:17.070Z",
+ "total": 2094,
+ "dejaFaits": 2320,
+ "maj": "2026-12-26T15:07:16.334Z",
  "fini": false,
- "minutes": 124,
- "matchs 1xbet": 2294,
- "matchs betpawa.cm": 2009,
- "matchs melbet": 2293
+ "minutes": 0
 }
