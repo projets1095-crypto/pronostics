@@ -139,6 +139,9 @@ export async function collecter() {
   let echecs = 0;
   for (const L of LIGUES) if (!process.env.SEUL || process.env.SEUL === L.id) try {
     const db = lire(L.id + '.json') ?? { joues: [], ignores: [] };
+    // Historique fourni avec le site (source qui limite les lectures) : seuls les matchs suivants restent à lire
+    const depart = L.source && new URL(`./depart-${L.id}.json`, import.meta.url);
+    if (depart && fs.existsSync(depart)) { const la = new Set(db.joues.map(m => m.id)); for (const m of JSON.parse(fs.readFileSync(depart, 'utf8'))) if (!la.has(m.id)) db.joues.push(m); }
     // Matchs récents de football enregistrés avant l'ajout des cartons rouges : relus une fois
     const revoir = new Set(db.joues.filter(m => L.sport === 'foot' && !m.R && Date.now() - new Date(m.d) < 8 * 864e5).map(m => m.id));
     const connus = new Set([...db.joues.map(m => m.id).filter(id => !revoir.has(id)), ...db.ignores]);
@@ -163,7 +166,8 @@ export async function collecter() {
         if (++k % 100 === 0) { console.log(`  ${L.nom} ${k}/${nouveaux.length}`); ecrire(L.id + '.json', db); }
       }
     }));
-    if (!erreurs && !partiel && !hote()) db.debut = L.debut; // championnat complet : il peut être affiché
+    const manque = nouveaux.length - (k - erreurs); // championnat complet (ou presque, pour une source lente) : il peut être affiché
+    if (!erreurs && !partiel && !hote() || src && manque <= .03 * db.joues.length) db.debut = L.debut;
     db.absents = {};
     try {
       if (L.sport !== 'foot' && !src) for (const t of (await json(`${API}/${L.path}/injuries`)).injuries ?? [])
