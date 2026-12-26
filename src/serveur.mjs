@@ -3,7 +3,7 @@ import http from 'node:http'; import fs from 'node:fs';
 import { cycle, RACINE } from './cycle.mjs';
 const PORT = 4321, MINUTES = 15;
 const J = f => [`data/${f}.json`, 'application/json'];
-const F = { '/': ['src/page.html', 'text/html'], '/modele.mjs': ['src/modele.mjs', 'text/javascript'], '/pronostics.json': J('pronostics'), '/reglage.json': J('reglage'), '/journal.json': J('journal'), '/cotes.json': J('cotes') };
+const F = { '/': ['src/page.html', 'text/html'], '/modele.mjs': ['src/modele.mjs', 'text/javascript'], '/selection.mjs': ['src/selection.mjs', 'text/javascript'], '/pronostics.json': J('pronostics'), '/reglage.json': J('reglage'), '/journal.json': J('journal'), '/cotes.json': J('cotes') };
 const etat = { version: 0, encours: '', derniere: null, prochaine: null, erreur: null, cotes: { etat: 'cle-absente' } };
 async function boucle() {
   for (;;) {
