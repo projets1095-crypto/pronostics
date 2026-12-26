@@ -1,5 +1,5 @@
 // Règles de la Sélection, partagées par la page et par le suivi des résultats.
-import { choisir, probabilite, avantage, coteMini } from './modele.mjs';
+import { choisir, probabilite, avantage, coteMini, chance, loi, plusDe } from './modele.mjs';
 // Très sûr (.92) : environ 6 % d'échec au test sur 830 matchs, mais des cotes trop petites pour gagner de l'argent à la longue
 export const SUR = .92, NIVEAUX = [SUR, .7, .6, .5], FIGE = 24 * 36e5, MAX = s => s === 'foot' ? 4 : 2;
 // Fiabilité d'un type de pari dans la compétition du match
@@ -46,4 +46,26 @@ export function candidats(matchs, R, C, seuil, J) {
     c.sort((a, b) => b.note - a.note); if (c[0]) { vus[m.sport + c[0].s] = (vus[m.sport + c[0].s] ?? 0) + 1; L.push(c[0]); }
   }
   return L.sort((a, b) => b.note - a.note);
+}
+// ---------- Combiné ----------
+// Paris d'un match utilisables dans un combiné sur le site b, avec leur chance corrigée
+export function jambes(m, R, C, b, J) {
+  const o = C?.[m.id]?.[b], L = [], lois = {}; if (!o) return L;
+  for (const x in o) {
+    const [k, v, sens, l] = x.split('|'), co = o[x], inv = o[`${k}|${v}|${sens === '+' ? '-' : '+'}|${l}`]; if (!(co >= 1.1 && co <= 6 && inv > 1)) continue;
+    const t = m.mk.find(y => y[0] === k && y[1] === v), q = t && qualite(R, m, k, v); if (!q || fiab(q) === 'Faible' || arrete(J, m, k)) continue;
+    const P = lois[k + v] ??= loi(t[2], t[3]), u = plusDe(P, +l), p = chance(sens === '+' ? u : 1 - u, co, inv); if (p * co > 1.1) continue; // trop beau : cote sans doute périmée
+    L.push({ m, k, v, c: { sens, ligne: +l }, co, p, lp: Math.log(p), lc: Math.log(co) });
+  }
+  return L;
+}
+// n paris de matchs différents, cote totale d'au moins « cible », avec la plus grande chance de tout gagner
+export function combiner(parMatch, n, cible) {
+  const M = parMatch.filter(l => l.length); if (M.length < n) return null; let a = 0, b = 8, best = null; const but = Math.log(cible) - 1e-9;
+  for (let i = 0; i < 24; i++) {
+    const w = i ? (a + b) / 2 : 8, s = x => x.lp + w * x.lc, L = M.map(l => l.reduce((y, x) => s(x) > s(y) ? x : y)).sort((x, y) => s(y) - s(x)).slice(0, n);
+    const c = L.reduce((t, x) => t + x.lc, 0), p = L.reduce((t, x) => t + x.lp, 0);
+    if (c >= but) { if (!best || p > best.lp) best = { L, p: Math.exp(p), lp: p, cote: Math.exp(c) }; if (i) b = w; } else if (i) a = w; else return null;
+  }
+  return best;
 }

@@ -96,5 +96,8 @@ export function avantage(p, cote, inverse) {
   const q = inverse > 1 ? (1 / cote) / (1 / cote + 1 / inverse) : 1 / cote / 1.06, pr = (p + q) / 2;
   return { p: pr, ev: pr * cote - 1 };
 }
+// Chance corrigée d'un pari coté : sur les vraies cotes passées, le bookmaker estime mieux que nous. Il pèse donc 3 fois plus
+export const POIDS = .25;
+export const chance = (p, cote, inverse) => POIDS * p + (1 - POIDS) * (inverse > 1 ? (1 / cote) / (1 / cote + 1 / inverse) : 1 / cote / 1.06);
 export const coteMini = p => (2 - 1 / 1.06) / p;
 export const probabilite = (mu, phi, sens, ligne) => { const o = plusDe(loi(mu, phi), ligne); return sens === '+' ? o : 1 - o; };
