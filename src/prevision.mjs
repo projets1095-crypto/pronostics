@@ -1,7 +1,7 @@
 // Calcule les prévisions des matchs à venir, tient le journal des pronostics et le note une fois les matchs joués.
 import fs from 'node:fs';
 import { Etat, serie, moyenneJoueur, groupe, FENETRE, choisir } from './modele.mjs';
-import { charger, habitues, manque, SEUIL_MIN } from './reglage.mjs';
+import { charger, habitues, manque, tousFoot, SEUIL_MIN } from './reglage.mjs';
 const DATA = new URL('../data/', import.meta.url);
 const lire = (f, d) => { try { return JSON.parse(fs.readFileSync(new URL(f, DATA), 'utf8')); } catch { return d; } };
 const ecrire = (f, o) => { const t = new URL(f + '.tmp', DATA); fs.writeFileSync(t, JSON.stringify(o)); fs.renameSync(t, new URL(f, DATA)); };
@@ -10,9 +10,10 @@ const SEUIL_JOURNAL = 0.6;
 
 export function prevoir() {
   const R = lire('reglage.json'), manuel = lire('coachs.json', {}), sortie = [];
-  const ligues = charger();
+  const ligues = charger(), touts = tousFoot(ligues), pfDe = L => L.pf ?? L.sport;
   for (const L of ligues) {
-    const { joues, avenir = [], absents = {}, coachs = {} } = L.db, reg = R.equipes[L.sport], regJ = R.joueurs[L.sport];
+    const { avenir = [], absents = {}, coachs = {} } = L.db, joues = L.coupe ? touts : L.db.joues, reg = R.equipes[pfDe(L)], regJ = R.joueurs[pfDe(L)];
+    if (!reg || !regJ || !avenir.length) continue;
     const parEq = new Map(), ids = new Map();
     for (const m of joues) for (const t of [m.h, m.a]) { const l = parEq.get(t.id) ?? []; l.unshift(m); parEq.set(t.id, l); ids.set(t.id, t.n); }
     const chg = {}; for (const [id, n] of ids) { const d = manuel[n] ?? coachs[n]?.depuis; if (d) chg[id] = d; }
@@ -62,7 +63,7 @@ export function prevoir() {
           jo.push({ id: o.id, n: o.n, e: i, min: Math.round(mn), pres, inc: absents[o.n] ?? null, st });
         }
       }
-      sortie.push({ id: m.id, d: m.d, sport: L.sport, ligue: L.nom, lid: L.id, h, a, mk, jo });
+      sortie.push({ id: m.id, d: m.d, sport: L.sport, ...(L.pf && { pf: L.pf }), ligue: L.nom, lid: L.id, h, a, mk, jo });
     }
   }
   sortie.sort((x, y) => x.d < y.d ? -1 : 1);
@@ -77,25 +78,28 @@ function journal(sortie, ligues, R) {
     const dans = new Date(m.d) - t; if (dans < 0 || dans > 24 * 36e5) continue;
     const c = [];
     for (const [k, v, mu, phi] of m.mk) { const x = choisir(mu, phi, SEUIL_JOURNAL); if (x) c.push([k, v, x.sens, x.ligne, +x.p.toFixed(3)]); }
-    for (const j of m.jo) for (const k in j.st) { const x = choisir(j.st[k], R.joueurs[m.sport][k].phi, SEUIL_JOURNAL); if (x) c.push([k, j.id, x.sens, x.ligne, +x.p.toFixed(3)]); }
-    J.ouverts[m.id] = { d: m.d, sport: m.sport, c };
+    for (const j of m.jo) for (const k in j.st) { const x = choisir(j.st[k], R.joueurs[m.pf ?? m.sport][k].phi, SEUIL_JOURNAL); if (x) c.push([k, j.id, x.sens, x.ligne, +x.p.toFixed(3)]); }
+    J.ouverts[m.id] = { d: m.d, sport: m.sport, ...(m.pf && { pf: m.pf }), c };
   }
   const joues = new Map(ligues.flatMap(L => L.db.joues.map(m => [m.id, m]))), paris = new Map((lire('resultats.json', null)?.m ?? []).map(m => [m.id, { p: m.p, j: m.j }]));
   for (const [id, o] of Object.entries(J.ouverts)) {
     const m = joues.get(id);
     if (!m) { if (t - new Date(o.d) > 10 * 864e5) delete J.ouverts[id]; continue; }
-    J.matchs++; const pj = new Map(), po = { p: [], j: [] }; paris.set(id, po);
+    J.matchs++; const parType = {}; const pj = new Map(), po = { p: [], j: [] }; paris.set(id, po);
     for (const [k, v, sens, ligne, p] of o.c) {
       let x, type = 'equipes';
       if (m.S[k] && 'THA'.includes(v)) x = v === 'T' ? m.S[k][0] + m.S[k][1] : m.S[k][v === 'H' ? 0 : 1];
       else { type = 'joueurs'; const j = m.pl.find(q => q[0] === v); if (!j || (o.sport === 'foot' && !j[3])) continue; x = j[6][k]; }
       if (x === undefined) continue;
-      if (type === 'equipes') po.p.push([k, v, sens, ligne]);
+      if (type === 'equipes') { po.p.push([k, v, sens, ligne]); const g = parType[k.split('.')[0]] ??= [0, 0, 0, 0]; g[0]++; g[1] += p; g[2] += (sens === '+') === (x > ligne) ? 1 : 0; g[3] += p * (1 - p); }
       else { const j = m.pl.find(q => q[0] === v); if (!pj.has(v)) { pj.set(v, [j[1], j[2], {}]); po.j.push(pj.get(v)); } pj.get(v)[2][k] = [sens, ligne, x]; }
       const r = (J.tr[`${o.sport}.${type}`] ??= [0, 0, 0]); r[0]++; r[1] += p; r[2] += (sens === '+') === (x > ligne) ? 1 : 0;
     }
     delete J.ouverts[id];
+    // Disjoncteur : par type de pari, réussite réelle face à l'annoncée. Un match compte pour un (ses paris sont liés) et les vieux matchs s'effacent.
+    for (const [s, g] of Object.entries(parType)) { const c = (J.types ??= {})[`${o.pf ?? o.sport}.${s}`] ??= [0, 0, 0, 0]; [1, g[1] / g[0], g[2] / g[0], g[3] / g[0]].forEach((x, i) => c[i] = c[i] * .98 + x); }
   }
+  J.stop = Object.entries(J.types ?? {}).filter(([, [n, p, g, va]]) => n >= 12 && (g - p) / Math.sqrt(va) < -1.6).map(([k]) => k);
   ecrire('journal.json', J);
   // Feuille de résultats des 7 derniers jours, avec les paris calculés avant chaque match
   const eq = x => ({ n: x.n, ab: x.ab, l: x.l });

@@ -1,22 +1,24 @@
 // Télécharge les statistiques publiques (ESPN) et les garde dans data/. Seuls les nouveaux matchs sont téléchargés.
 import fs from 'node:fs';
 import { LIGUES, JOURS_A_VENIR } from './config.mjs';
+import { SOURCES } from './sources.mjs';
 const DATA = new URL('../data/', import.meta.url);
 const API = 'https://site.api.espn.com/apis/site/v2/sports';
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
-// ESPN refuse les rafales : au premier refus (403 ou 429) on arrête la collecte, la suite se fera au prochain tour.
-let bloque = false, reste = Number(process.env.MAX_MATCHS) || 2500; // matchs téléchargés au plus par tour
+// Au premier refus d'un site (403 ou 429) on n'y retourne plus pendant ce tour ; la suite se fera au prochain.
+const refus = new Set(), site = u => new URL(u).host, ESPN = site(API);
+let reste = Number(process.env.MAX_MATCHS) || 2500; // matchs téléchargés au plus par tour
 async function json(url) {
-  if (bloque) throw new Error('ESPN demande de ralentir');
+  if (refus.has(site(url))) throw new Error(site(url) + ' demande de ralentir');
   for (let i = 0; ; i++) {
     try {
       const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
-      if (r.status === 403 || r.status === 429) bloque = true;
+      if (r.status === 403 || r.status === 429) refus.add(site(url));
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return await r.json();
     } catch (e) {
-      if (i >= 3 || bloque) throw new Error(`${e.message} : ${url}`);
+      if (i >= 3 || refus.has(site(url))) throw new Error(`${e.message} : ${url}`);
       await pause(1000 * 2 ** i);
     }
   }
@@ -119,7 +121,7 @@ const ecrire = (f, o) => { const u = new URL(f, DATA), t = new URL(f + '.tmp', D
 // Pour le football, la source est périmée : data/coachs.json permet de le noter à la main {"Nom de l'équipe":"AAAA-MM-JJ"}.
 async function coachs(L, db) {
   db.coachs ??= {};
-  if (L.sport === 'foot') return;
+  if (L.sport === 'foot' || L.source) return;
   const jour = new Date().toISOString().slice(0, 10);
   if (db.coachsVus === jour) return;
   const equipes = new Map(db.joues.flatMap(m => [[m.h.id, m.h.n], [m.a.id, m.a.n]]));
@@ -135,34 +137,36 @@ export async function collecter() {
   fs.mkdirSync(DATA, { recursive: true });
   const fin = new Date(Date.now() + JOURS_A_VENIR * 864e5);
   let echecs = 0;
-  for (const L of LIGUES) try {
+  for (const L of LIGUES) if (!process.env.SEUL || process.env.SEUL === L.id) try {
     const db = lire(L.id + '.json') ?? { joues: [], ignores: [] };
     // Matchs récents de football enregistrés avant l'ajout des cartons rouges : relus une fois
     const revoir = new Set(db.joues.filter(m => L.sport === 'foot' && !m.R && Date.now() - new Date(m.d) < 8 * 864e5).map(m => m.id));
     const connus = new Set([...db.joues.map(m => m.id).filter(id => !revoir.has(id)), ...db.ignores]);
     const evs = [], prem = db.debut === L.debut ? new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 7) : L.debut;
-    for (let [y, mo] = prem.split('-').map(Number); new Date(Date.UTC(y, mo - 1, 1)) <= fin; mo === 12 ? (y++, mo = 1) : mo++)
+    const src = SOURCES[L.source], hote = () => src ? src.hotes.some(h => refus.has(h)) : refus.has(ESPN);
+    const liste = src ? await src.lister(L, json, db.debut === L.debut, fin) : null;
+    if (!src) for (let [y, mo] = prem.split('-').map(Number); new Date(Date.UTC(y, mo - 1, 1)) <= fin; mo === 12 ? (y++, mo = 1) : mo++)
       evs.push(...((await json(`${API}/${L.path}/scoreboard?dates=${y}${String(mo).padStart(2, '0')}&limit=500`)).events ?? []));
     const bons = [...new Map(evs.map(e => [e.id, e])).values()].filter(e => L.sport === 'foot' || e.season?.type === 2);
-    const nouveaux = bons.filter(e => e.status.type.completed && !/POSTPONED|CANCEL|ABANDON|FORFEIT/.test(e.status.type.name) && !connus.has(e.id));
-    db.avenir = bons.filter(e => e.status.type.state === 'pre' && new Date(e.date) <= fin && !/POSTPONED|CANCEL/.test(e.status.type.name)).map(base);
+    const nouveaux = src ? liste.filter(e => e.fini && !connus.has(e.id)).map(({ fini, avenir, ...m }) => m) : bons.filter(e => e.status.type.completed && !/POSTPONED|CANCEL|ABANDON|FORFEIT/.test(e.status.type.name) && !connus.has(e.id));
+    db.avenir = src ? liste.filter(e => e.avenir).map(({ fini, avenir, ...m }) => m) : bons.filter(e => e.status.type.state === 'pre' && new Date(e.date) <= fin && !/POSTPONED|CANCEL/.test(e.status.type.name)).map(base);
     let k = 0, erreurs = 0;
-    const file = nouveaux.slice(0, reste), partiel = file.length < nouveaux.length; reste -= file.length;
-    await Promise.all(Array.from({ length: 4 }, async () => {
-      for (let e; !bloque && (e = file.shift());) {
-        await pause(200);
+    const file = nouveaux.slice(0, Math.min(reste, process.env.TOUT ? 1e4 : src?.max ?? 1e4)), partiel = file.length < nouveaux.length; reste -= file.length;
+    await Promise.all(Array.from({ length: src?.fils ?? 4 }, async () => {
+      for (let e; !hote() && (e = file.shift());) {
+        await pause(src?.pause ?? 200);
         try {
-          const r = extraire(L.sport, base(e), await json(`${API}/${L.path}/summary?event=${e.id}`));
+          const x = src && await src.detail(e, json), r = src ? x && { ...e, ...x, ou: null } : extraire(L.sport, base(e), await json(`${API}/${L.path}/summary?event=${e.id}`));
           if (r && revoir.has(e.id)) db.joues = db.joues.filter(m => m.id !== e.id);
           if (r) db.joues.push(r); else if (!revoir.has(e.id)) db.ignores.push(e.id);
         } catch (x) { erreurs++; if (erreurs < 4) console.error('  !', x.message); }
         if (++k % 100 === 0) { console.log(`  ${L.nom} ${k}/${nouveaux.length}`); ecrire(L.id + '.json', db); }
       }
     }));
-    if (!erreurs && !partiel && !bloque) db.debut = L.debut; // championnat complet : il peut être affiché
+    if (!erreurs && !partiel && !hote()) db.debut = L.debut; // championnat complet : il peut être affiché
     db.absents = {};
     try {
-      if (L.sport !== 'foot') for (const t of (await json(`${API}/${L.path}/injuries`)).injuries ?? [])
+      if (L.sport !== 'foot' && !src) for (const t of (await json(`${API}/${L.path}/injuries`)).injuries ?? [])
         for (const i of t.injuries ?? []) db.absents[i.athlete?.displayName] = i.status;
     } catch (x) { console.error('  ! blessures indisponibles', x.message); }
     await coachs(L, db);

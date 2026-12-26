@@ -1,13 +1,14 @@
 // Cotes 1xBet et Melbet par l'API OddsPapi (la clé reste dans data/cle-oddspapi.txt, sur ce PC).
 // Offre gratuite : 250 requêtes par mois, donc relève espacée. Avec une offre payante, baisser HEURES.
-import fs from 'node:fs';
+import fs from 'node:fs'; import { LIGUES } from './config.mjs';
 const DATA = new URL('../data/', import.meta.url), API = 'https://api.oddspapi.io/v4';
 export const BOOKS = ['1xbet', 'melbet'], HEURES = 16, QUOTA = 245;
 const SPORT = { foot: 10, basket: 11, hockey: 15 };
 const TOURNOI = { 'eng.1': [/^premier.league$/, /england/], 'esp.1': [/^laliga$/, /spain/], 'ita.1': [/^serie.a$/, /italy/], 'ger.1': [/^bundesliga$/, /germany/], 'fra.1': [/^ligue.1$/, /france/],
   'por.1': [/^(primeira.liga|liga.portugal)$/, /portugal/], 'ned.1': [/^eredivisie$/, /netherlands/], 'eng.2': [/^championship$/, /england/], 'bel.1': [/^((belgian.)?pro.league|(jupiler|first).*)$/, /belgium/],
   'tur.1': [/^s.?u?per.lig$/, /turk/], 'sco.1': [/^premiership$/, /scotland/], 'ksa.1': [/^(saudi.)?(pro(fessional)?.league|saudi.league)$/, /saudi/], 'esp.2': [/^(laliga.2|laliga.hypermotion|segunda.division)$/, /spain/],
-  nba: [/^nba$/, /./], nhl: [/^nhl$/, /./] };
+  nba: [/^nba$/, /./], nhl: [/^nhl$/, /./], 'uefa.champions': [/^uefa.champions.league$/, /international/], 'uefa.europa': [/^uefa.europa.league$/, /international/], euroligue: [/^euroleague$/, /./], khl: [/^khl$/, /./] };
+const sportDe = l => LIGUES.find(x => x.id === l).sport;
 const lire = (f, d) => { try { return JSON.parse(fs.readFileSync(new URL(f, DATA), 'utf8')); } catch { return d; } };
 const ecrire = (f, o) => fs.writeFileSync(new URL(f, DATA), JSON.stringify(o));
 const pause = ms => new Promise(r => setTimeout(r, ms));
@@ -70,10 +71,10 @@ export async function releverCotes(matchs, force = false) {
       }
     }
     // Tournois : cherchés une fois, puis seulement quand un championnat est ajouté
-    const nouv = Object.keys(TOURNOI).filter(l => !ref.vus?.includes(l) && !ref.tournois[l]), sportDe = l => l === 'nba' ? 'basket' : l === 'nhl' ? 'hockey' : 'foot';
+    const nouv = Object.keys(TOURNOI).filter(l => !ref.vus?.includes(l) && !ref.tournois[l]);
     if (nouv.length) {
       for (const sp of new Set(nouv.map(sportDe))) { const T = await api('tournaments', { sportId: SPORT[sp] }); for (const t of T) for (const [l, [a, b]] of Object.entries(TOURNOI))
-        if ((l === 'nba') === (sp === 'basket') && (l === 'nhl') === (sp === 'hockey') && a.test(t.tournamentSlug) && b.test(t.categorySlug)) ref.tournois[l] ??= t.tournamentId;
+        if (sportDe(l) === sp && a.test(t.tournamentSlug) && b.test(t.categorySlug)) ref.tournois[l] ??= t.tournamentId;
         for (const l of nouv) if (sportDe(l) === sp && !ref.tournois[l]) console.log('Cotes : tournoi introuvable', l, T.filter(t => TOURNOI[l][1].test(t.categorySlug)).map(t => t.tournamentSlug).slice(0, 40).join(' ')); }
       ref.vus = Object.keys(TOURNOI); ecrire('cotes-ref.json', ref);
     }

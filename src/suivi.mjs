@@ -13,7 +13,7 @@ export function suivre() {
   const proches = P.matchs.filter(m => { const x = new Date(m.d); return x > Date.now() && x > t && x - t <= FIGE; });
   for (const n of NIVEAUX) {
     const deja = J.paris.filter(x => x.n === n), nb = {}; for (const x of deja) { const g = jour(x.d) + x.sp; nb[g] = (nb[g] ?? 0) + 1; }
-    for (const x of candidats(proches.filter(m => !deja.some(y => y.id === m.id)), R, C, n)) {
+    for (const x of candidats(proches.filter(m => !deja.some(y => y.id === m.id)), R, C, n, J)) {
       const g = jour(x.m.d) + x.m.sport; if ((nb[g] ?? 0) >= MAX(x.m.sport)) continue; nb[g] = (nb[g] ?? 0) + 1;
       const [co, si] = meilleure(x.m.id, x.k, x.v, x.c);
       J.paris.push({ id: x.m.id, n, d: x.m.d, sp: x.m.sport, li: x.m.ligue, h: x.m.h.n, a: x.m.a.n, k: x.k, v: x.v, s: x.c.sens, l: x.c.ligne, p: +x.c.p.toFixed(3), co, si });

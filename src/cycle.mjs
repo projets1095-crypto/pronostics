@@ -7,7 +7,7 @@ const lancer = f => new Promise((ok, ko) => { const p = spawn(process.execPath, 
 export async function cycle(dire = () => {}) {
   dire('Lecture des nouveaux matchs'); await lancer('collecte.mjs');
   const r = lire('data/reglage.json');
-  if (!r || !r.equipes.foot['rouges.M'] || charger().some(l => !r.ligues?.includes(l.id)) || Date.now() - new Date(r.date) > 864e5) { dire('Réglage des algorithmes'); await lancer('reglage.mjs'); }
+  if (!r || !r.equipes.foot['rouges.M'] || !r.v2 || charger().some(l => !r.ligues?.includes(l.id)) || Date.now() - new Date(r.date) > 864e5) { dire('Réglage des algorithmes'); await lancer('reglage.mjs'); }
   dire('Calcul des pronostics'); await lancer('prevision.mjs');
   dire('Cotes 1xBet et Melbet'); const c = await releverCotes(lire('data/pronostics.json').matchs);
   suivre(); return c;

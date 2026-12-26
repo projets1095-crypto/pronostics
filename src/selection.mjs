@@ -1,6 +1,14 @@
 // Règles de la Sélection, partagées par la page et par le suivi des résultats.
 import { choisir, probabilite, avantage, coteMini } from './modele.mjs';
-export const NIVEAUX = [.7, .6, .5], FIGE = 24 * 36e5, MAX = s => s === 'foot' ? 5 : 3;
+export const NIVEAUX = [.7, .6, .5], FIGE = 24 * 36e5, MAX = s => s === 'foot' ? 4 : 2;
+// Fiabilité d'un type de pari dans la compétition du match
+export const qualite = (R, m, k, v) => R.equipes[m.pf ?? m.sport]?.[k]?.vues[v];
+// Disjoncteur : type de pari qui échoue trop souvent en ce moment
+export const arrete = (J, m, k) => !!J?.stop?.includes(`${m.pf ?? m.sport}.${k.split('.')[0]}`);
+// Mise prudente, en % du budget : le quart de la mise « optimale », entre 0,5 et 2 %
+export function mise(p, cote, inverse) { if (!(cote > 1)) return .5; const a = avantage(p, cote, inverse); return Math.min(2, Math.max(.5, Math.floor(a.ev / (cote - 1) * 25 * 2) / 2)); }
+// Pause : le niveau gagne nettement moins souvent qu'annoncé
+export const enPause = b => !!b && b[0] >= 30 && (b[2] - b[1]) / Math.sqrt(b[3]) < -2;
 export const fiab = q => !q.stable ? 'Faible' : q.gain >= .04 && q.ecart <= .04 ? 'Forte' : q.gain >= .01 && q.ecart <= .05 ? 'Moyenne' : 'Faible';
 // o : cotes du match, { '1xbet': {...}, melbet: {...} }
 export const cotesDe = (o, k, v, c) => { const a = `${k}|${v}|${c.sens}|${c.ligne}`, z = `${k}|${v}|${c.sens === '+' ? '-' : '+'}|${c.ligne}`; return ['1xbet', 'melbet'].map(b => [o?.[b]?.[a], o?.[b]?.[z]]); };
@@ -20,12 +28,12 @@ export const solide = (m, k, v, c) => (surprise(m, k, v, c) ?? 1) >= .5;
 // Cote connue mais trop basse pour le risque : on ne propose pas ce pari
 export const malPaye = (o, k, v, c) => { const l = cotesDe(o, k, v, c).filter(x => x[0] > 1); return l.length > 0 && l.every(x => x[0] < coteMini(c.p) || avantage(c.p, ...x).ev < 0); };
 // Un pari par match : sur match entier, coté à un prix juste de préférence, sinon le type le plus fiable au test, sans répéter toujours le même
-export function candidats(matchs, R, C, seuil) {
+export function candidats(matchs, R, C, seuil, J) {
   const L = [], vus = {};
   for (const m of matchs) {
     const c = [], cm = C?.[m.id];
     for (const [k, v, mu, phi] of m.mk) {
-      const [s, per] = k.split('.'), r = R.equipes[m.sport][k].vues[v]; if (per !== 'M' || fiab(r) === 'Faible') continue;
+      const [s, per] = k.split('.'), r = qualite(R, m, k, v); if (!r || per !== 'M' || fiab(r) === 'Faible' || arrete(J, m, k)) continue;
       const bon = x => solide(m, k, v, x) && !malPaye(cm, k, v, x), o = cotee(cm, k, v, mu, phi, seuil, seuil + .12);
       if (o && o.ev >= 0 && o.ev <= .12 && bon(o)) { c.push({ m, k, v, s, per, c: o, note: 1 + o.ev }); continue; }
       if (fiab(r) !== 'Forte' || s === 'francs') continue; // coups francs : compte calculé, conseillé seulement s'il est coté

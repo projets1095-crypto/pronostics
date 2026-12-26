@@ -5,6 +5,9 @@ import { LIGUES } from './config.mjs';
 import { Etat, serie, loi, plusDe, moyenneJoueur, groupe, FENETRE } from './modele.mjs';
 const DATA = new URL('../data/', import.meta.url);
 export const SPORTS = ['foot', 'basket', 'hockey'];
+export const PROFILS = [['foot', 'foot'], ['basket', 'basket'], ['hockey', 'hockey'], ['euroligue', 'basket'], ['khl', 'hockey']];
+// Pour une coupe : tous les matchs de football, championnats et coupes, dans l'ordre
+export const tousFoot = ligues => ligues.filter(l => l.sport === 'foot').flatMap(l => l.db.joues.map(m => l.coupe ? Object.assign(m, { cp: 1 }) : m)).sort((a, b) => a.d < b.d ? -1 : 1);
 // Cartons rouges des matchs enregistrés avant que la collecte ne les lise : id -> 0 (aucun), [match] ou [match, 1re, 2e]
 const ROUGES = JSON.parse(fs.readFileSync(new URL('./rouges.json', import.meta.url), 'utf8'));
 // Football : ajoute les cartons rouges et les coups francs (chaque faute ou hors-jeu de l'adversaire en donne un)
@@ -112,11 +115,22 @@ function rejouerJoueurs(ligues, stat) {
   return obs.sort((a, b) => a.d < b.d ? -1 : 1);
 }
 
+// Coupes : mêmes réglages que le football, mais fiabilité mesurée seulement sur les matchs de coupe
+function coupes(ligues, R) {
+  const J = tousFoot(ligues); R.equipes.coupe = {}; R.joueurs.coupe = R.joueurs.foot;
+  for (const [cle, F] of Object.entries(R.equipes.foot)) {
+    const r = rejouer([serie(J, cle)], F.K, F.dv).filter(o => o.e.m.cp); if (r.length < 50) continue;
+    const C = { ...F, n: r.length, test: r.length, vues: {} };
+    for (const [v, [fx, fp]] of Object.entries(vues)) { const phi = F.vues[v].phi, q = mesurer(r.map(o => ({ x: fx(o), mu: fp(o.p), phi, mu0: fp(o.base), phi0: phi }))); C.vues[v] = { phi, gain: q.gain, stable: q.stable, ecart: ecart(q.tr), ...reussite(q.tr), tr: q.tr }; }
+    R.equipes.coupe[cle] = C;
+  }
+}
+
 export function regler() {
-  const ligues = charger(), R = { date: new Date().toISOString(), ligues: ligues.map(l => l.id), equipes: {}, joueurs: {}, marche: {}, resume: {} };
-  for (const sp of SPORTS) {
-    const Ls = ligues.filter(l => l.sport === sp), cles = [...new Set(Ls.flatMap(l => l.db.joues.flatMap(m => Object.keys(m.S))))];
-    R.equipes[sp] = {}; const resume = Array.from({ length: 9 }, () => [0, 0, 0]);
+  const ligues = charger(), R = { v2: 1, date: new Date().toISOString(), ligues: ligues.map(l => l.id), equipes: {}, joueurs: {}, marche: {}, resume: {} };
+  for (const [pf, sp] of PROFILS) {
+    const Ls = ligues.filter(l => (l.pf ?? l.sport) === pf); if (!Ls.length) continue; const cles = [...new Set(Ls.flatMap(l => l.db.joues.flatMap(m => Object.keys(m.S))))];
+    R.equipes[pf] = {}; const resume = Array.from({ length: 9 }, () => [0, 0, 0]);
     // Effet des absents sur les totaux d'équipe : mis à zéro. Le test connaît la feuille de match réelle, la prévision
     // seulement les forfaits annoncés ; l'effet n'était d'ailleurs significatif sur aucun marché principal.
     const abs = null;
@@ -141,18 +155,18 @@ export function regler() {
       for (const [v, [fx, fp]] of Object.entries(vues)) {
         const tr = r.slice(0, c), te = r.slice(c), phi = phiDe(tr.map(o => [fx(o), fp(adj(o))])), phi0 = phiDe(tr.map(o => [fx(o), fp(o.base)]));
         const q = mesurer(te.map(o => ({ x: fx(o), mu: fp(adj(o)), phi, mu0: fp(o.base), phi0 })));
-        F.vues[v] = { phi: phiDe(r.map(o => [fx(o), fp(adj(o))])), gain: q.gain, stable: q.stable, ecart: ecart(q.tr), ...reussite(q.tr), tr: q.tr };
+        F.vues[v] = { phi: phiDe(r.map(o => [fx(o), fp(adj(o))])), gain: q.gain, stable: q.stable && te.length >= 50, ecart: ecart(q.tr), ...reussite(q.tr), tr: q.tr }; // moins de 50 matchs de test : jamais conseillé
         q.tr.forEach((t, i) => t.forEach((z, k) => resume[i][k] += z));
       }
-      R.equipes[sp][cle] = F;
+      if (!r.length) continue; R.equipes[pf][cle] = F;
       // Confrontation honnête à la ligne d'un bookmaker (DraftKings) sur le total principal
-      if ((sp === 'basket' && cle === 'points.M') || (sp === 'foot' && cle === 'buts.M')) {
+      if (pf === sp) if ((sp === 'basket' && cle === 'points.M') || (sp === 'foot' && cle === 'buts.M')) {
         let g = 0, n = 0, em = 0, eb = 0;
         for (const o of r.slice(c)) { const ou = o.e.m.ou, x = o.e.x[0] + o.e.x[1], p = adj(o), P = plusDe(loi(p[0] + p[1], F.vues.T.phi), ou); if (!ou || x === ou) continue; n++; if ((P > .5) === (x > ou)) g++; em += Math.abs(x - p[0] - p[1]); eb += Math.abs(x - ou); }
         R.marche[sp] = { n, reussite: g / n, erreurModele: em / n, erreurBookmaker: eb / n };
       }
     }
-    R.joueurs[sp] = {}; const rj = Array.from({ length: 9 }, () => [0, 0, 0]);
+    R.joueurs[pf] = {}; const rj = Array.from({ length: 9 }, () => [0, 0, 0]);
     for (const stat of JOUEURS[sp]) {
       const obs = rejouerJoueurs(Ls, stat), c = Math.floor(obs.length * .6); let best = null;
       for (const K of [2, 5, 10, 20]) for (const dv of [5, 12, 40]) for (const adv of [0, .5, 1]) {
@@ -162,21 +176,22 @@ export function regler() {
       const mu = o => Math.max(.01, moyenneJoueur(o.v, o.po, best.K, best.dv) * o.f ** best.adv);
       const phi = phiDe(obs.slice(0, c).map(o => [o.x, mu(o)])), phi0 = phiDe(obs.slice(0, c).map(o => [o.x, o.po]));
       const q = mesurer(obs.slice(c).map(o => ({ x: o.x, mu: mu(o), phi, mu0: o.po, phi0 })));
-      R.joueurs[sp][stat] = { K: best.K, dv: best.dv, adv: best.adv, phi, n: obs.length, test: obs.length - c, gain: q.gain, stable: q.stable, ecart: ecart(q.tr), ...reussite(q.tr), tr: q.tr };
+      if (!obs.length) continue; R.joueurs[pf][stat] = { K: best.K, dv: best.dv, adv: best.adv, phi, n: obs.length, test: obs.length - c, gain: q.gain, stable: q.stable && obs.length - c >= 500, ecart: ecart(q.tr), ...reussite(q.tr), tr: q.tr };
       q.tr.forEach((t, i) => t.forEach((z, k) => rj[i][k] += z));
     }
-    R.resume[sp] = { equipes: resume, joueurs: rj };
+    if (R.resume[sp]) for (const [k, l] of [['equipes', resume], ['joueurs', rj]]) l.forEach((t, i) => t.forEach((z, j) => R.resume[sp][k][i][j] += z)); else R.resume[sp] = { equipes: resume, joueurs: rj };
   }
+  if (ligues.some(l => l.coupe) && R.equipes.foot) coupes(ligues, R);
   fs.writeFileSync(new URL('reglage.json', DATA), JSON.stringify(R));
   return R;
 }
 if (process.argv[1]?.endsWith('reglage.mjs')) {
   const R = regler(), pc = x => (100 * x).toFixed(1).padStart(5) + '%';
-  for (const sp of SPORTS) {
+  for (const sp of Object.keys(R.equipes)) {
     console.log('\n## ' + sp);
     for (const [c, f] of Object.entries(R.equipes[sp])) console.log(c.padEnd(17), `K${f.K} dv${f.dv} abs${f.beta.toFixed(2)} test${f.test}`.padEnd(28), ...Object.entries(f.vues).map(([v, q]) => `${v} phi${q.phi.toFixed(2)} gain${pc(q.gain)} éc${pc(q.ecart)} ${pc(q.annonce)}→${pc(q.reel)} |`));
     for (const [c, f] of Object.entries(R.joueurs[sp])) console.log('J ' + c.padEnd(15), `K${f.K} dv${f.dv} adv${f.adv} test${f.test} phi${f.phi.toFixed(2)} gain${pc(f.gain)} éc${pc(f.ecart)} ${pc(f.annonce)}→${pc(f.reel)}`);
-    for (const k of ['equipes', 'joueurs']) console.log(k, R.resume[sp][k].map(t => t[0] ? `${pc(t[1] / t[0])}→${pc(t[2] / t[0])}` : '-').join('  '));
+    if (R.resume[sp]) for (const k of ['equipes', 'joueurs']) console.log(k, R.resume[sp][k].map(t => t[0] ? `${pc(t[1] / t[0])}→${pc(t[2] / t[0])}` : '-').join('  '));
   }
   console.log(R.marche);
 }
