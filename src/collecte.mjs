@@ -48,7 +48,7 @@ export function extraire(sport, m, s) {
     const B = { corners: 'wonCorners', fautes: 'foulsCommitted', tirs: 'totalShots', cadres: 'shotsOnTarget', horsjeu: 'offsides', cartons: 'yellowCards' };
     for (const [k, b] of Object.entries(B)) S[k + '.M'] = box.map(x => num(x[b]));
     // Découpage par mi-temps à partir du commentaire minute par minute
-    const noms = [m.h.n, m.a.n], vu = new Set(), H1 = {}, H2 = {};
+    const noms = [m.h.n, m.a.n], vu = new Set(), H1 = {}, H2 = {}; m = { ...m, R: { M: box.map(x => num(x.redCards)) } };
     for (const c of s.commentary ?? []) {
       const p = c.play; if (!p?.team || !p.period || vu.has(p.id)) continue; vu.add(p.id);
       const i = cote(p.team.id) >= 0 ? cote(p.team.id) : noms.indexOf(p.team.displayName), t = p.type?.text ?? '';
@@ -57,6 +57,7 @@ export function extraire(sport, m, s) {
       if (t === 'Corner Awarded') inc('corners');
       else if (t === 'Foul' || t === 'Handball') inc('fautes');
       else if (t === 'Yellow Card') inc('cartons');
+      else if (/Red Card/.test(t)) inc('rouges');
       else if (t === 'Offside') inc('horsjeu');
       else if (TIR.test(t)) { inc('tirs'); if (/On Target|^Goal|Scored|Saved/.test(t)) inc('cadres'); }
     }
@@ -66,6 +67,7 @@ export function extraire(sport, m, s) {
       const ecart = Math.abs(h1[0] + h2[0] - M[0]) + Math.abs(h1[1] + h2[1] - M[1]);
       if (vu.size > 30 && ecart <= Math.max(1, 0.1 * (M[0] + M[1]))) { S[k + '.H1'] = h1; S[k + '.H2'] = h2; }
     }
+    const r1 = H1.rouges ?? [0, 0], r2 = H2.rouges ?? [0, 0]; if (vu.size > 30 && r1.every((x, i) => x + r2[i] === m.R.M[i])) { m.R.H1 = r1; m.R.H2 = r2; }
     for (const r of s.rosters ?? []) for (const j of r.roster ?? []) {
       const st = Object.fromEntries((j.stats ?? []).map(x => [x.name, x.value]));
       if (!st.appearances) continue;
@@ -135,7 +137,9 @@ export async function collecter() {
   let echecs = 0;
   for (const L of LIGUES) try {
     const db = lire(L.id + '.json') ?? { joues: [], ignores: [] };
-    const connus = new Set([...db.joues.map(m => m.id), ...db.ignores]);
+    // Matchs récents de football enregistrés avant l'ajout des cartons rouges : relus une fois
+    const revoir = new Set(db.joues.filter(m => L.sport === 'foot' && !m.R && Date.now() - new Date(m.d) < 8 * 864e5).map(m => m.id));
+    const connus = new Set([...db.joues.map(m => m.id).filter(id => !revoir.has(id)), ...db.ignores]);
     const evs = [], prem = db.debut === L.debut ? new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 7) : L.debut;
     for (let [y, mo] = prem.split('-').map(Number); new Date(Date.UTC(y, mo - 1, 1)) <= fin; mo === 12 ? (y++, mo = 1) : mo++)
       evs.push(...((await json(`${API}/${L.path}/scoreboard?dates=${y}${String(mo).padStart(2, '0')}&limit=500`)).events ?? []));
@@ -149,7 +153,8 @@ export async function collecter() {
         await pause(200);
         try {
           const r = extraire(L.sport, base(e), await json(`${API}/${L.path}/summary?event=${e.id}`));
-          r ? db.joues.push(r) : db.ignores.push(e.id);
+          if (r && revoir.has(e.id)) db.joues = db.joues.filter(m => m.id !== e.id);
+          if (r) db.joues.push(r); else if (!revoir.has(e.id)) db.ignores.push(e.id);
         } catch (x) { erreurs++; if (erreurs < 4) console.error('  !', x.message); }
         if (++k % 100 === 0) { console.log(`  ${L.nom} ${k}/${nouveaux.length}`); ecrire(L.id + '.json', db); }
       }

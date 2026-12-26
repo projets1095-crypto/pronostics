@@ -80,20 +80,25 @@ function journal(sortie, ligues, R) {
     for (const j of m.jo) for (const k in j.st) { const x = choisir(j.st[k], R.joueurs[m.sport][k].phi, SEUIL_JOURNAL); if (x) c.push([k, j.id, x.sens, x.ligne, +x.p.toFixed(3)]); }
     J.ouverts[m.id] = { d: m.d, sport: m.sport, c };
   }
-  const joues = new Map(ligues.flatMap(L => L.db.joues.map(m => [m.id, m])));
+  const joues = new Map(ligues.flatMap(L => L.db.joues.map(m => [m.id, m]))), paris = new Map((lire('resultats.json', null)?.m ?? []).map(m => [m.id, { p: m.p, j: m.j }]));
   for (const [id, o] of Object.entries(J.ouverts)) {
     const m = joues.get(id);
     if (!m) { if (t - new Date(o.d) > 10 * 864e5) delete J.ouverts[id]; continue; }
-    J.matchs++;
+    J.matchs++; const pj = new Map(), po = { p: [], j: [] }; paris.set(id, po);
     for (const [k, v, sens, ligne, p] of o.c) {
       let x, type = 'equipes';
       if (m.S[k] && 'THA'.includes(v)) x = v === 'T' ? m.S[k][0] + m.S[k][1] : m.S[k][v === 'H' ? 0 : 1];
       else { type = 'joueurs'; const j = m.pl.find(q => q[0] === v); if (!j || (o.sport === 'foot' && !j[3])) continue; x = j[6][k]; }
       if (x === undefined) continue;
+      if (type === 'equipes') po.p.push([k, v, sens, ligne]);
+      else { const j = m.pl.find(q => q[0] === v); if (!pj.has(v)) { pj.set(v, [j[1], j[2], {}]); po.j.push(pj.get(v)); } pj.get(v)[2][k] = [sens, ligne, x]; }
       const r = (J.tr[`${o.sport}.${type}`] ??= [0, 0, 0]); r[0]++; r[1] += p; r[2] += (sens === '+') === (x > ligne) ? 1 : 0;
     }
     delete J.ouverts[id];
   }
   ecrire('journal.json', J);
+  // Feuille de résultats des 7 derniers jours, avec les paris calculés avant chaque match
+  const eq = x => ({ n: x.n, ab: x.ab, l: x.l });
+  ecrire('resultats.json', { m: ligues.flatMap(L => L.db.joues.filter(m => t - new Date(m.d) < 7 * 864e5).map(m => ({ id: m.id, d: m.d, sp: L.sport, li: L.nom, h: eq(m.h), a: eq(m.a), S: m.S, R: m.R, p: paris.get(m.id)?.p ?? [], j: paris.get(m.id)?.j ?? [] }))).sort((a, b) => a.d < b.d ? 1 : -1) });
 }
 if (process.argv[1]?.endsWith('prevision.mjs')) console.log(prevoir(), 'matchs à venir analysés');
