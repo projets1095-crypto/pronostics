@@ -2,7 +2,7 @@
 // Usage : node test/cotes-passees.mjs <dossier de sortie>. Reprend là où il s'était arrêté.
 import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib'; import { execFileSync } from 'node:child_process';
 import { LIGUES } from '../src/config.mjs'; import { cle, commun } from '../src/cotes.mjs';
-const S = process.argv[2], API = 'https://api.oddspapi.io/v4', LIVRES = ['1xbet', 'melbet', 'betpawa.cm'], RESERVE = 60, FIN = Date.now() + (+process.env.MINUTES || 330) * 6e4, PAR = 100;
+const S = process.argv[2], API = 'https://api.oddspapi.io/v4', LIVRES = ['1xbet', 'melbet', 'betpawa.cm'], RESERVE = 60, ASSEZ = 2200, FIN = Date.now() + (+process.env.MINUTES || 330) * 6e4, PAR = 100;
 const RYTHME = +process.env.RYTHME || 3100, t0 = Date.now();
 const lire = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } }, pause = ms => new Promise(r => setTimeout(r, ms));
 const E = { debut: new Date().toISOString(), lus: 0, avecCotes: 0, vides: 0, erreurs: {}, octets: 0 };
@@ -46,7 +46,8 @@ async function main() {
   E.total = T.length; E.dejaFaits = faits.size; envoyer(false); let lot = [], suite = 0;
   const garder = () => { if (lot.length) { fs.writeFileSync(path.join(S, `p-${String(part++).padStart(3, '0')}.gz`), zlib.gzipSync(lot.join('\n'))); lot = []; } };
   for (const x of T) {
-    if (Date.now() > FIN) break; const debut = Date.now();
+    if (Date.now() > FIN || faits.size + E.lus >= ASSEZ) break; // assez de matchs pour conclure, inutile de charger davantage le fournisseur
+    const debut = Date.now();
     try {
       const r = await api('historical-odds', { fixtureId: x.f[0], bookmakers: LIVRES.join(',') }), o = {}; suite = 0; E.lus++;
       const t = Math.min(+new Date(x.f[1]), +new Date(x.f[4] ?? x.f[1]) || Infinity), H = [t - 24 * 36e5, t - 3 * 36e5, t - 5 * 6e4]; // 24 h, 3 h et 5 min avant

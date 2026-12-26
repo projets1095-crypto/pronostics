@@ -90,14 +90,12 @@ export function choisir(mu, phi, seuil, maxi = seuil > .9 ? .985 : .93) {
   }
   return best;
 }
-// Prudence : testée contre de vraies lignes, la confiance du modèle seul était trop haute.
-// On fait donc la moyenne avec la probabilité du bookmaker, sa marge retirée (cote inverse si connue, sinon 6 % de marge).
-export function avantage(p, cote, inverse) {
-  const q = inverse > 1 ? (1 / cote) / (1 / cote + 1 / inverse) : 1 / cote / 1.06, pr = (p + q) / 2;
-  return { p: pr, ev: pr * cote - 1 };
-}
-// Chance corrigée d'un pari coté : sur les vraies cotes passées, le bookmaker estime mieux que nous. Il pèse donc 3 fois plus
+// Chance corrigée d'un pari coté. Test sur 2 121 matchs et leurs vraies cotes passées : le bookmaker estime mieux que nous.
+// Avec 25 % de notre calcul et 75 % du sien (marge retirée), la réussite annoncée rejoint la réussite réelle
 export const POIDS = .25;
 export const chance = (p, cote, inverse) => POIDS * p + (1 - POIDS) * (inverse > 1 ? (1 / cote) / (1 / cote + 1 / inverse) : 1 / cote / 1.06);
-export const coteMini = p => (2 - 1 / 1.06) / p;
-export const probabilite = (mu, phi, sens, ligne) => { const o = plusDe(loi(mu, phi), ligne); return sens === '+' ? o : 1 - o; };
+export const avantage = (p, cote, inverse) => { const q = chance(p, cote, inverse); return { p: q, ev: q * cote - 1 }; };
+// Cote à partir de laquelle le pari est payé au juste prix ; c.cor : chance déjà corrigée par une cote
+export const coteMini = c => (c.cor ? 1 : (1 - (1 - POIDS) / 1.06) / POIDS) / c.p;
+let der = []; // dernière loi calculée : les lignes d'une même statistique la réutilisent
+export const probabilite = (mu, phi, sens, ligne) => { if (der[0] !== mu || der[1] !== phi) der = [mu, phi, loi(mu, phi)]; const o = plusDe(der[2], ligne); return sens === '+' ? o : 1 - o; };
