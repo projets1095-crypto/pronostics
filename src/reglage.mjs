@@ -5,8 +5,18 @@ import { LIGUES } from './config.mjs';
 import { Etat, serie, loi, plusDe, moyenneJoueur, groupe, FENETRE } from './modele.mjs';
 const DATA = new URL('../data/', import.meta.url);
 export const SPORTS = ['foot', 'basket', 'hockey'];
+// Cartons rouges des matchs enregistrés avant que la collecte ne les lise : id -> 0 (aucun), [match] ou [match, 1re, 2e]
+const ROUGES = JSON.parse(fs.readFileSync(new URL('./rouges.json', import.meta.url), 'utf8'));
+// Football : ajoute les cartons rouges et les coups francs (chaque faute ou hors-jeu de l'adversaire en donne un)
+function completer(m) {
+  if (!m.R && m.id in ROUGES) { const r = ROUGES[m.id], z = [0, 0]; m.R = r ? { M: r[0], ...(r[1] && { H1: r[1], H2: r[2] }) } : { M: z, H1: z, H2: z }; }
+  for (const p of ['M', 'H1', 'H2']) {
+    const f = m.S['fautes.' + p], h = m.S['horsjeu.' + p]; if (f && h) m.S['francs.' + p] = [f[1] + h[1], f[0] + h[0]];
+    if (m.R?.[p]) m.S['rouges.' + p] = m.R[p];
+  }
+}
 // Seulement les championnats entièrement téléchargés
-export const charger = () => LIGUES.flatMap(L => { try { const db = JSON.parse(fs.readFileSync(new URL(L.id + '.json', DATA), 'utf8')); return db.debut === L.debut ? [{ ...L, db }] : []; } catch { return []; } });
+export const charger = () => LIGUES.flatMap(L => { try { const db = JSON.parse(fs.readFileSync(new URL(L.id + '.json', DATA), 'utf8')); if (db.debut !== L.debut) return []; if (L.sport === 'foot') db.joues.forEach(completer); return [{ ...L, db }]; } catch { return []; } });
 
 const KS = [3, 8, 20, 50], DV = [5, 12, 40];
 // Journée sportive : décalée de 10 h pour qu'une soirée américaine reste une seule journée

@@ -28,7 +28,7 @@ export function candidats(matchs, R, C, seuil) {
       const [s, per] = k.split('.'), r = R.equipes[m.sport][k].vues[v]; if (per !== 'M' || fiab(r) === 'Faible') continue;
       const bon = x => solide(m, k, v, x) && !malPaye(cm, k, v, x), o = cotee(cm, k, v, mu, phi, seuil, seuil + .12);
       if (o && o.ev >= 0 && o.ev <= .12 && bon(o)) { c.push({ m, k, v, s, per, c: o, note: 1 + o.ev }); continue; }
-      if (fiab(r) !== 'Forte') continue;
+      if (fiab(r) !== 'Forte' || s === 'francs') continue; // coups francs : compte calculé, conseillé seulement s'il est coté
       const x = choisir(mu, phi, seuil); if (x && x.p < seuil + .1 && bon(x)) c.push({ m, k, v, s, per, c: x, note: r.gain - .03 * (vus[m.sport + s] ?? 0) });
     }
     c.sort((a, b) => b.note - a.note); if (c[0]) { vus[m.sport + c[0].s] = (vus[m.sport + c[0].s] ?? 0) + 1; L.push(c[0]); }

@@ -24,7 +24,7 @@ async function api(chemin, q) {
 }
 
 const STAT = {
-  foot: { '': 'buts', corners: 'corners', shots: 'tirs', shotsongoal: 'cadres', 'yellow-cards': 'cartons', offsides: 'horsjeu', fouls: 'fautes', foulscommitted: 'fautes' },
+  foot: { '': 'buts', corners: 'corners', shots: 'tirs', shotsongoal: 'cadres', 'yellow-cards': 'cartons', offsides: 'horsjeu', fouls: 'fautes', foulscommitted: 'fautes', 'red-cards': 'rouges', redcards: 'rouges', 'free-kicks': 'francs', freekicks: 'francs' },
   basket: { '': 'points', points: 'points', rebounds: 'rebonds', assists: 'passes', '3pointers': 'trois', steals: 'interceptions', blocks: 'contres' },
   hockey: { '': 'buts', shots: 'tirs', shotsongoal: 'tirs', hits: 'mises', blocks: 'bloques', blockedshots: 'bloques' },
 };
