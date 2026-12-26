@@ -91,7 +91,7 @@ function journal(sortie, ligues, R) {
       if (m.S[k] && 'THA'.includes(v)) x = v === 'T' ? m.S[k][0] + m.S[k][1] : m.S[k][v === 'H' ? 0 : 1];
       else { type = 'joueurs'; const j = m.pl.find(q => q[0] === v); if (!j || (o.sport === 'foot' && !j[3])) continue; x = j[6][k]; }
       if (x === undefined) continue;
-      if (type === 'equipes') { po.p.push([k, v, sens, ligne]); const g = parType[k.split('.')[0]] ??= [0, 0, 0, 0]; g[0]++; g[1] += p; g[2] += (sens === '+') === (x > ligne) ? 1 : 0; g[3] += p * (1 - p); }
+      if (type === 'equipes') { po.p.push([k, v, sens, ligne, p]); const g = parType[k.split('.')[0]] ??= [0, 0, 0, 0]; g[0]++; g[1] += p; g[2] += (sens === '+') === (x > ligne) ? 1 : 0; g[3] += p * (1 - p); }
       else { const j = m.pl.find(q => q[0] === v); if (!pj.has(v)) { pj.set(v, [j[1], j[2], {}]); po.j.push(pj.get(v)); } pj.get(v)[2][k] = [sens, ligne, x]; }
       const r = (J.tr[`${o.sport}.${type}`] ??= [0, 0, 0]); r[0]++; r[1] += p; r[2] += (sens === '+') === (x > ligne) ? 1 : 0;
     }

@@ -1,6 +1,7 @@
 // Règles de la Sélection, partagées par la page et par le suivi des résultats.
 import { choisir, probabilite, avantage, coteMini } from './modele.mjs';
-export const NIVEAUX = [.7, .6, .5], FIGE = 24 * 36e5, MAX = s => s === 'foot' ? 4 : 2;
+// Très sûr (.92) : environ 6 % d'échec au test sur 830 matchs, mais des cotes trop petites pour gagner de l'argent à la longue
+export const SUR = .92, NIVEAUX = [SUR, .7, .6, .5], FIGE = 24 * 36e5, MAX = s => s === 'foot' ? 4 : 2;
 // Fiabilité d'un type de pari dans la compétition du match
 export const qualite = (R, m, k, v) => R.equipes[m.pf ?? m.sport]?.[k]?.vues[v];
 // Disjoncteur : type de pari qui échoue trop souvent en ce moment
@@ -15,11 +16,12 @@ export const SITES = [['1xbet', '1xBet'], ['melbet', 'Melbet'], ['betpawa.cm', '
 // o : cotes du match, { '1xbet': {...}, melbet: {...}, 'betpawa.cm': {...} }
 export const cotesDe = (o, k, v, c) => { const a = `${k}|${v}|${c.sens}|${c.ligne}`, z = `${k}|${v}|${c.sens === '+' ? '-' : '+'}|${c.ligne}`; return SITES.map(([b]) => [o?.[b]?.[a], o?.[b]?.[z]]); };
 // Parmi les lignes réellement cotées, la plus avantageuse au niveau demandé
-export function cotee(o, k, v, mu, phi, sl, mx = .93) {
+export function cotee(o, k, v, mu, phi, sl, mx = sl > .9 ? .985 : .93) {
   let best = null;
   for (const b in o ?? {}) for (const x in o[b]) {
     if (!x.startsWith(k + '|' + v + '|')) continue; const [, , sens, l] = x.split('|'), p = probabilite(mu, phi, sens, +l); if (p < sl || p > mx) continue;
-    const ev = avantage(p, o[b][x], o[b][`${k}|${v}|${sens === '+' ? '-' : '+'}|${l}`]).ev; if (!best || ev > best.ev) best = { sens, ligne: +l, p, ev };
+    const { ev, p: pm } = avantage(p, o[b][x], o[b][`${k}|${v}|${sens === '+' ? '-' : '+'}|${l}`]); if (sl > .9 && (pm < .9 || o[b][x] < 1.03)) continue; // très sûr : le site de paris doit être d'accord
+    if (!best || ev > best.ev) best = { sens, ligne: +l, p, ev };
   }
   return best;
 }
@@ -31,13 +33,13 @@ export const solide = (m, k, v, c) => (surprise(m, k, v, c) ?? 1) >= .5;
 export const malPaye = (o, k, v, c) => { const l = cotesDe(o, k, v, c).filter(x => x[0] > 1); return l.length > 0 && l.every(x => x[0] < coteMini(c.p) || avantage(c.p, ...x).ev < 0); };
 // Un pari par match : sur match entier, coté à un prix juste de préférence, sinon le type le plus fiable au test, sans répéter toujours le même
 export function candidats(matchs, R, C, seuil, J) {
-  const L = [], vus = {};
+  const L = [], vus = {}, sur = seuil > .9;
   for (const m of matchs) {
     const c = [], cm = C?.[m.id];
     for (const [k, v, mu, phi] of m.mk) {
       const [s, per] = k.split('.'), r = qualite(R, m, k, v); if (!r || per !== 'M' || fiab(r) === 'Faible' || arrete(J, m, k)) continue;
-      const bon = x => solide(m, k, v, x) && !malPaye(cm, k, v, x), o = cotee(cm, k, v, mu, phi, seuil, seuil + .12);
-      if (o && o.ev >= 0 && o.ev <= .12 && bon(o)) { c.push({ m, k, v, s, per, c: o, note: 1 + o.ev }); continue; }
+      const bon = x => solide(m, k, v, x) && (sur || !malPaye(cm, k, v, x)), o = cotee(cm, k, v, mu, phi, seuil, Math.min(.985, seuil + .12));
+      if (o && (sur || o.ev >= 0) && o.ev <= .12 && bon(o)) { c.push({ m, k, v, s, per, c: o, note: 1 + o.ev }); continue; }
       if (fiab(r) !== 'Forte' || s === 'francs') continue; // coups francs : compte calculé, conseillé seulement s'il est coté
       const x = choisir(mu, phi, seuil); if (x && x.p < seuil + .1 && bon(x)) c.push({ m, k, v, s, per, c: x, note: r.gain - .03 * (vus[m.sport + s] ?? 0) });
     }

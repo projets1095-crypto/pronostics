@@ -81,7 +81,7 @@ export const groupe = (sport, pos) => sport === 'foot'
 
 // ---------- Choix d'une ligne ----------
 // Parmi toutes les lignes x,5 : celle dont la confiance est la plus proche au-dessus du seuil (donc la meilleure cote possible)
-export function choisir(mu, phi, seuil, maxi = 0.93) {
+export function choisir(mu, phi, seuil, maxi = seuil > .9 ? .985 : .93) {
   const P = loi(mu, phi); let best = null, s = 0;
   for (let k = 0; k < P.length - 1; k++) {
     s += P[k]; const ligne = k + .5;
