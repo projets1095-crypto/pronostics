@@ -24,6 +24,13 @@ async function api(chemin, q) {
   return r.json();
 }
 
+// Compte réel chez OddsPapi (lecture gratuite) : d'autres relevés ont pu utiliser la même clé
+async function recaler() {
+  try {
+    const r = await fetch(`${API}/account?${new URLSearchParams({ apiKey: cle() })}`, { signal: AbortSignal.timeout(20000) }), a = await r.json(), s = a.subscriptions?.find(s => s.is_active), mois = new Date().toISOString().slice(0, 7), c = lire('cotes-quota.json', {});
+    if (s?.request_count > (c.mois === mois ? c.n : 0) && s.request_limit <= 250) ecrire('cotes-quota.json', { mois, n: s.request_count });
+  } catch { /* compte illisible : on garde le nôtre */ }
+}
 const STAT = {
   foot: { '': 'buts', corners: 'corners', shots: 'tirs', shotsongoal: 'cadres', 'yellow-cards': 'cartons', offsides: 'horsjeu', fouls: 'fautes', foulscommitted: 'fautes', 'red-cards': 'rouges', redcards: 'rouges', 'free-kicks': 'francs', freekicks: 'francs' },
   basket: { '': 'points', points: 'points', rebounds: 'rebonds', assists: 'passes', '3pointers': 'trois', steals: 'interceptions', blocks: 'contres' },
@@ -42,7 +49,7 @@ export function traduire(sport, m) { // marché OddsPapi -> [statistique, vue]
   return joueur ? [st, 'J'] : [`${st}.${per}`, x[1] === 'totals' ? 'T' : x[3] === '1' ? 'H' : 'A'];
 }
 const mots = s => new Set(s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 2 && !/^(the|club|football|calcio)$/.test(w)));
-const commun = (a, b) => { const A = mots(a), B = mots(b); return [...A].filter(w => B.has(w)).length / Math.max(1, Math.min(A.size, B.size)); };
+export const commun = (a, b) => { const A = mots(a), B = mots(b); return [...A].filter(w => B.has(w)).length / Math.max(1, Math.min(A.size, B.size)); };
 
 // Délai entre deux relevés : au moins HEURES, plus long si nécessaire pour que le quota tienne jusqu'à la fin du mois
 function ecartH(matchs) {
@@ -61,6 +68,7 @@ export async function releverCotes(matchs, force = false) {
   if (!force && !cleRecente && !ajoutes && etat.date && Date.now() - new Date(etat.date) < ecartH(matchs) * 36e5) return { etat: etat.erreur ? 'erreur' : 'ok', ...etat };
   const proches = matchs.filter(m => new Date(m.d) > Date.now() && new Date(m.d) - Date.now() < 3 * 864e5);
   const nv = { date: new Date().toISOString(), erreur: null, n: 0 };
+  await recaler();
   try {
     let ref = lire('cotes-ref.json', null);
     if (!ref || Date.now() - new Date(ref.date) > 30 * 864e5) {

@@ -1,0 +1,22 @@
+name: Test sur les cotes passées
+on:
+  workflow_dispatch:
+  push: { branches: [main], paths: ['test/**'] }
+permissions: { contents: write }
+concurrency: { group: test-cotes, cancel-in-progress: true }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/cache/restore@v6
+        with: { path: data, key: 'lecture-${{ github.run_id }}', restore-keys: donnees- }
+      - name: Préparer la branche des résultats
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch -q origin test-cotes; then git worktree add --detach ../sortie FETCH_HEAD; else git worktree add --detach ../sortie; cd ../sortie; git checkout -q --orphan resultats; git rm -rfq .; fi
+      - run: node test/cotes-passees.mjs ../sortie
+        env: { ODDSPAPI_KEY: '${{ secrets.ODDSPAPI_KEY }}', ENVOI: '${{ github.workspace }}/test/envoyer.sh' }
