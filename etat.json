@@ -4,7 +4,7 @@
  "avecCotes": 0,
  "vides": 0,
  "erreurs": {},
- "octets": 22823,
+ "octets": 45646,
  "resteAvant": 194,
  "relies": {
   "eng.1": "197/354",
@@ -29,7 +29,8 @@
  },
  "total": 2094,
  "dejaFaits": 2320,
- "maj": "2026-12-26T15:07:16.334Z",
- "fini": false,
- "minutes": 0
+ "maj": "2026-12-26T15:07:18.022Z",
+ "fini": true,
+ "minutes": 0,
+ "resteApres": 194
 }
